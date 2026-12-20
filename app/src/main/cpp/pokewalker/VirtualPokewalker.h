@@ -142,6 +142,7 @@ private:
         None = 0,
         Paired = 1,       // paired and a stroll started (0x38)
         Stroll = 2,       // a stroll started (0x5A)
+        Gifts = 4,        // receive gifts (0x60, then 0x66)
         Return = 3,       // the Pokémon came home (0x4E)
     };
 
@@ -186,6 +187,7 @@ private:
     u8 session[4] {};
     Identity peer {};
     bool havePeer = false;
+    bool receivingGifts = false;
 
     // pairing health (see Heal)
     u16 gameVersion = 0;          // running game: 7 HeartGold, 8 SoulSilver, 0 unknown

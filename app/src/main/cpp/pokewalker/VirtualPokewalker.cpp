@@ -297,7 +297,7 @@ void VirtualPokewalker::LoadMeta()
         else if (key == "pendingAt") meta.pendingUnix = value;
     }
     if (meta.heal > (u8)Heal::NoPokemon) meta.heal = 0;
-    if (meta.pending > (u8)Pending::Return) meta.pending = 0;
+    if (meta.pending > (u8)Pending::Gifts) meta.pending = 0;
     if (meta.dayNumber < 0)
     {
         meta.dayNumber = localDay(nowUnix());
@@ -462,6 +462,7 @@ std::string VirtualPokewalker::StatusJson()
     js << ",\"todaySteps\":" << rd32be(&h[hd::TodaySteps]);
     js << ",\"totalSteps\":" << rd32be(&h[hd::TotalSteps]);
     js << ",\"watts\":" << rd16be(&h[hd::Watts]);
+    js << ",\"partialWatt\":" << (int)h[hd::StepsThisWatt];
     js << ",\"totalDays\":" << rd16be(&h[hd::TotalDays]);
     js << ",\"lastSyncUnix\":" << (lastSync ? (s64)lastSync + kWalkerEpoch : 0);
     js << ",\"strollStartUnix\":" << (hasPokemon ? meta.strollStartUnix : 0);
@@ -566,6 +567,18 @@ void VirtualPokewalker::OnGameSave(bool wholesale)
         // a save state or rewind replaced the game, save memory and all
         TransferLost("rewound (a save state was loaded)");
         return;
+    }
+    if (meta.pending == (u8)Pending::Gifts)
+    {
+        // Gifts transfer the same results as a return, but the partner stays out.
+        // Keep the results intact until the frontend has persisted the DS save.
+        Health h = ReadHealth();
+        wr16be(&h[hd::Watts], 0);
+        WriteHealth(h);
+        WriteWattsMirror(0);
+        store.Fill(ee::Caught, 0, ee::WalkResultsSize);
+        store.Sync();
+        Log("Collected gifts and watts cleared; the stroll continues");
     }
     Log("The game saved: the last transfer is complete on both sides");
     SetPending(Pending::None);
@@ -1149,6 +1162,7 @@ void VirtualPokewalker::StartSession(const std::vector<u8>& packet)
     air = AirState::Connected;
     havePeer = false;
     endAfterReply = false;
+    receivingGifts = false;
     listenConnected = true;
     answered = false;
     answeredFlags = 0;
@@ -1237,6 +1251,7 @@ void VirtualPokewalker::Handle(const std::vector<u8>& packet)
     case cmd::IdentitySendAlias2:
     case cmd::IdentitySendAlias3:
     {
+        receivingGifts = c == cmd::IdentitySendAlias3;
         peer.fill(0);
         std::memcpy(peer.data(), payload, std::min(payloadLen, peer.size()));
         havePeer = true;
@@ -1320,6 +1335,7 @@ void VirtualPokewalker::Handle(const std::vector<u8>& packet)
     }
 
     case cmd::ConnectComplete:
+        if (receivingGifts && havePeer) SetPending(Pending::Gifts);
         Reply(cmd::ConnectCompleteAck, ExtraFromWalker);
         endAfterReply = true;
         break;
